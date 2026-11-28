@@ -17,7 +17,7 @@
 | **Public Repository** | [github.com/rehmanoncloud9/dukaanos](https://github.com/rehmanoncloud9/dukaanos) |
 | **Live Web App** | [dukaanos-xi.vercel.app](https://dukaanos-xi.vercel.app) *(verified live in Private/Incognito window)* |
 | **Demo Video (≤ 3 min)** | [youtu.be/vdmPSENfoJM](https://youtu.be/vdmPSENfoJM) *(Full walkthrough, 2:51)* |
-| **Pitch Deck (PDF / PPTX)** | *Add public PDF / PPTX link here* |
+| **Pitch Deck (PDF / PPTX)** | [DukaanOS_Pitch_Deck.pdf](https://github.com/rehmanoncloud9/dukaanos/blob/main/DukaanOS_Pitch_Deck.pdf) |
 | **Design System** | [`DESIGN.md`](DESIGN.md) |
 | **Security Policy** | [`SECURITY.md`](SECURITY.md) |
 
