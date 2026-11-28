@@ -13,6 +13,7 @@
 | Item | Link / Status |
 |---|---|
 | **Track** | FinTech & Financial Inclusion *(also applies Urdu & Regional Tech)* |
+| **Team** | **DukaanOS** — Abdul Rehman, Muhammad Suleman Tariq, Muhammad Usman Ansari, Muhammad Jalal Khan, Muhammad Kaleem Sajjad |
 | **Public Repository** | [github.com/rehmanoncloud9/dukaanos](https://github.com/rehmanoncloud9/dukaanos) |
 | **Live Web App** | [dukaanos-xi.vercel.app](https://dukaanos-xi.vercel.app) *(verified live in Private/Incognito window)* |
 | **Demo Video (≤ 3 min)** | [youtu.be/vdmPSENfoJM](https://youtu.be/vdmPSENfoJM) *(Full walkthrough, 2:51)* |
