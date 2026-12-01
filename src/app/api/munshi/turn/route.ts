@@ -24,42 +24,50 @@ const MAX_MULTIPART_OVERHEAD = 128 * 1024;
 export const POST = handle(async (req: Request) => {
   const t0 = Date.now();
   const { sb, shopId, userId } = await requireShopContext(req);
-  await enforceRateLimit(`ai:voice:${userId}`, 30, "1 minute");
+  const rateLimitPromise = enforceRateLimit(`ai:voice:${userId}`, 30, "1 minute");
 
   let audio: { base64: string; mimeType: string } | null = null;
   let text: string | null = null;
   let ambient = false;
   const ct = req.headers.get("content-type") ?? "";
-  if (ct.startsWith("multipart/form-data")) {
-    let parsed: FormData | null;
-    try {
-      parsed = await readMultipartLimited(req, MAX_AUDIO_BYTES + MAX_MULTIPART_OVERHEAD);
-    } catch {
-      throw new ApiError("BAD_REQUEST", "Malformed multipart audio request");
-    }
-    if (!parsed) throw new ApiError("AUDIO_TOO_LARGE", "Request exceeds the 4 MB audio limit");
-    const form = parsed;
-    const file = form.get("audio");
-    const t = form.get("text");
-    ambient = form.get("mode") === "ambient";
-    text = typeof t === "string" && t.trim() ? t.trim() : null;
-    if (file && typeof file !== "string") {
-      const mime = (file.type || "").toLowerCase();
-      if (!mime.startsWith("audio/")) throw new ApiError("UNSUPPORTED_MEDIA", `Expected audio/*, got "${mime || "unknown"}"`);
-      const mediaType = mime.split(";")[0].trim();
-      if (!AUDIO_MIME_TYPES.some((supported) => supported === mediaType)) {
-        throw new ApiError("UNSUPPORTED_MEDIA", "Supported audio formats are WebM, Ogg, WAV, MP4, MP3, and FLAC");
+  try {
+    if (ct.startsWith("multipart/form-data")) {
+      let parsed: FormData | null;
+      try {
+        parsed = await readMultipartLimited(req, MAX_AUDIO_BYTES + MAX_MULTIPART_OVERHEAD);
+      } catch {
+        throw new ApiError("BAD_REQUEST", "Malformed multipart audio request");
       }
-      if (file.size === 0) throw new ApiError("BAD_REQUEST", "Audio clip is empty");
-      if (file.size > MAX_AUDIO_BYTES) throw new ApiError("AUDIO_TOO_LARGE", `Clip is ${(file.size / 1e6).toFixed(1)} MB (max 4 MB)`);
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      if (!audioContentMatches(mediaType, bytes)) throw new ApiError("UNSUPPORTED_MEDIA", "Audio file contents do not match the declared format");
-      audio = { base64: Buffer.from(bytes).toString("base64"), mimeType: mediaType };
+      if (!parsed) throw new ApiError("AUDIO_TOO_LARGE", "Request exceeds the 4 MB audio limit");
+      const form = parsed;
+      const file = form.get("audio");
+      const t = form.get("text");
+      ambient = form.get("mode") === "ambient";
+      text = typeof t === "string" && t.trim() ? t.trim() : null;
+      if (file && typeof file !== "string") {
+        const mime = (file.type || "").toLowerCase();
+        if (!mime.startsWith("audio/")) throw new ApiError("UNSUPPORTED_MEDIA", `Expected audio/*, got "${mime || "unknown"}"`);
+        const mediaType = mime.split(";")[0].trim();
+        if (!AUDIO_MIME_TYPES.some((supported) => supported === mediaType)) {
+          throw new ApiError("UNSUPPORTED_MEDIA", "Supported audio formats are WebM, Ogg, WAV, MP4, MP3, and FLAC");
+        }
+        if (file.size === 0) throw new ApiError("BAD_REQUEST", "Audio clip is empty");
+        if (file.size > MAX_AUDIO_BYTES) throw new ApiError("AUDIO_TOO_LARGE", `Clip is ${(file.size / 1e6).toFixed(1)} MB (max 4 MB)`);
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        if (!audioContentMatches(mediaType, bytes)) throw new ApiError("UNSUPPORTED_MEDIA", "Audio file contents do not match the declared format");
+        audio = { base64: Buffer.from(bytes).toString("base64"), mimeType: mediaType };
+      }
+    } else {
+      text = (await parseJson(req, z.object({ text: z.string().trim().min(1).max(600) }))).text;
     }
-  } else {
-    text = (await parseJson(req, z.object({ text: z.string().trim().min(1).max(600) }))).text;
+    if (!audio && !text) throw new ApiError("BAD_REQUEST", "Send an audio clip or text");
+  } catch (err) {
+    // Prevent unhandled rejection if body parsing throws before rateLimitPromise is awaited.
+    void rateLimitPromise.catch(() => undefined);
+    throw err;
   }
-  if (!audio && !text) throw new ApiError("BAD_REQUEST", "Send an audio clip or text");
+
+  await rateLimitPromise;
 
   // Fast paths — no catalog, no LLM: pure SQL Pulse & View Navigation.
   if (!audio && text && PULSE_REGEX.test(text)) {
@@ -113,11 +121,11 @@ export const POST = handle(async (req: Request) => {
   const hasAmbientWakePhrase = AMBIENT_WAKE_PREFIX.test(romanTranscript) || AMBIENT_WAKE_PREFIX.test(p.transcript);
   const hasBusinessCue = AMBIENT_BUSINESS_CUE.test(romanTranscript) || AMBIENT_BUSINESS_CUE.test(p.transcript);
   const hasClearBusinessIntent =
-    (p.intent === "sale" && p.items.length > 0 && p.confidence >= 0.72) ||
-    (p.intent === "payment" && (Boolean(p.customer_mention) || Boolean(p.payment_amount_phrase)) && p.confidence >= 0.72) ||
-    ((p.intent === "pulse" || p.intent === "reversal") && p.confidence >= 0.75) ||
-    (p.intent === "question" && hasBusinessCue && p.confidence >= 0.78) ||
-    (hasBusinessCue && p.confidence >= 0.8);
+    (p.intent === "sale" && p.items.length > 0 && p.confidence >= 0.62) ||
+    (p.intent === "payment" && (Boolean(p.customer_mention) || Boolean(p.payment_amount_phrase)) && p.confidence >= 0.62) ||
+    ((p.intent === "pulse" || p.intent === "reversal") && p.confidence >= 0.68) ||
+    (p.intent === "question" && hasBusinessCue && p.confidence >= 0.72) ||
+    (hasBusinessCue && p.confidence >= 0.76);
   if (ambient && !hasAmbientWakePhrase && !hasClearBusinessIntent) {
     return ok<TurnResponse>({ kind: "unknown", trace: { ...baseTrace(null), intent: "ambient_ignored" } });
   }
@@ -223,48 +231,42 @@ const AMBIENT_BUSINESS_CUE = /\b(khate\s+mein|khaate|khata|udhaa?r|cash|naqd|nak
 async function upgradeWithTrgm(proposal: SaleProposal, sb: SupabaseClient, shopId: string, catalog: Catalog): Promise<SaleProposal> {
   if (!proposal.lines.some((l) => l.kind === "new_sku")) return proposal;
   let changed = false;
-  const lines: ProposalLine[] = [];
-  for (const l of proposal.lines) {
-    if (l.kind !== "new_sku" || l.number_unresolved) {
-      lines.push(l);
-      continue;
-    }
-    const quantity = parseQuantityPhrase(l.quantity_phrase);
-    if (quantity.unresolved || (!l.quantity_phrase && l.value_paisa === null)) {
-      lines.push(l);
-      continue;
-    }
-    try {
-      const hits = await rpc<Array<{ product_id: string; name: string; score: number }>>(sb, "search_catalog", { p_shop_id: shopId, p_query: l.spoken, p_limit: 1 });
-      const hit = hits?.[0];
-      const product = hit && hit.score >= 0.55 ? catalog.products.find((x) => x.id === hit.product_id) : undefined;
-      if (hit && product) {
-        const res = resolveLine(product, { quantity, value_paisa: l.value_paisa });
-        changed = true;
-        lines.push({
-          ...l,
-          kind: "catalog",
-          product_id: product.id,
-          name: product.name,
-          base_unit: product.base_unit,
-          pack_size_base_units: product.pack_size_base_units,
-          unit_price_paisa: product.unit_price_paisa,
-          qty_base_units: res.qty_base_units,
-          line_total_paisa: res.line_total_paisa,
-          value_first: res.value_first,
-          formula: `${res.formula} · pg_trgm(${Number(hit.score).toFixed(2)})`,
-          match: { score: Number(Number(hit.score).toFixed(3)), matched: `pg_trgm:${product.name}`, ms: l.match?.ms ?? 0, key: l.match?.key ?? "" },
-          confidence: Math.min(0.89, Number(hit.score) + 0.3), // trgm matches always get a human glance
-          stock_after: product.stock_base_units - res.qty_base_units,
-          price_known: true,
-        });
-        continue;
+  const lines = await Promise.all(
+    proposal.lines.map(async (l): Promise<ProposalLine> => {
+      if (l.kind !== "new_sku" || l.number_unresolved) return l;
+      const quantity = parseQuantityPhrase(l.quantity_phrase);
+      if (quantity.unresolved || (!l.quantity_phrase && l.value_paisa === null)) return l;
+      try {
+        const hits = await rpc<Array<{ product_id: string; name: string; score: number }>>(sb, "search_catalog", { p_shop_id: shopId, p_query: l.spoken, p_limit: 1 });
+        const hit = hits?.[0];
+        const product = hit && hit.score >= 0.55 ? catalog.products.find((x) => x.id === hit.product_id) : undefined;
+        if (hit && product) {
+          const res = resolveLine(product, { quantity, value_paisa: l.value_paisa });
+          changed = true;
+          return {
+            ...l,
+            kind: "catalog",
+            product_id: product.id,
+            name: product.name,
+            base_unit: product.base_unit,
+            pack_size_base_units: product.pack_size_base_units,
+            unit_price_paisa: product.unit_price_paisa,
+            qty_base_units: res.qty_base_units,
+            line_total_paisa: res.line_total_paisa,
+            value_first: res.value_first,
+            formula: `${res.formula} · pg_trgm(${Number(hit.score).toFixed(2)})`,
+            match: { score: Number(Number(hit.score).toFixed(3)), matched: `pg_trgm:${product.name}`, ms: l.match?.ms ?? 0, key: l.match?.key ?? "" },
+            confidence: Math.min(0.89, Number(hit.score) + 0.3), // trgm matches always get a human glance
+            stock_after: product.stock_base_units - res.qty_base_units,
+            price_known: true,
+          };
+        }
+      } catch {
+        /* trgm is best-effort */
       }
-    } catch {
-      /* trgm is best-effort */
-    }
-    lines.push(l);
-  }
+      return l;
+    }),
+  );
   if (!changed) return proposal;
   return settle({
     lines,

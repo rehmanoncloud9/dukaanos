@@ -145,54 +145,59 @@ function LockScreen({ onUnlock }: { onUnlock: () => void }) {
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="App locked" className="fixed inset-0 z-[200] flex flex-col items-center justify-center bg-canvas px-6">
-      <Lock size={28} strokeWidth={SW} className="text-ink" aria-hidden />
-      <h1 className="mt-3 text-[20px] font-bold tracking-[-0.02em] urdu-ui">دکان او ایس لاک ہے</h1>
-      <p className="mt-1 text-[14px] text-ink-2 urdu-ui">اپنا ۴ ہندسوں کا کوڈ درج کریں</p>
-      <div className="mt-5 flex gap-3" aria-live="polite">
-        {[0, 1, 2, 3].map((i) => (
-          <span key={i} className={cx("h-3.5 w-3.5 rounded-full border-2", wrong ? "border-udhaar" : "border-ink", i < pin.length && "bg-ink")} />
-        ))}
-      </div>
-      {wrong && <p role="alert" className="mt-3 text-[14px] font-semibold text-udhaar urdu-ui">غلط کوڈ — دوبارہ کوشش کریں</p>}
-      <div className="mt-6 grid grid-cols-3 gap-3">
-        {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"].map((k) =>
-          k === "" ? <span key="blank" /> : (
+    <div role="dialog" aria-modal="true" aria-label="App locked" className="phone-stage fixed inset-0 z-[200]">
+      <div className="phone-frame">
+        <div className="phone-notch" aria-hidden="true"><span className="phone-notch-pill" /></div>
+        <div className="flex flex-1 flex-col items-center justify-center bg-canvas px-6">
+          <Lock size={28} strokeWidth={SW} className="text-ink" aria-hidden />
+          <h1 className="mt-3 text-[20px] font-bold tracking-[-0.02em] urdu-ui">دکان او ایس لاک ہے</h1>
+          <p className="mt-1 text-[14px] text-ink-2 urdu-ui">اپنا ۴ ہندسوں کا کوڈ درج کریں</p>
+          <div className="mt-5 flex gap-3" aria-live="polite">
+            {[0, 1, 2, 3].map((i) => (
+              <span key={i} className={cx("h-3.5 w-3.5 rounded-full border-2", wrong ? "border-udhaar" : "border-ink", i < pin.length && "bg-ink")} />
+            ))}
+          </div>
+          {wrong && <p role="alert" className="mt-3 text-[14px] font-semibold text-udhaar urdu-ui">غلط کوڈ — دوبارہ کوشش کریں</p>}
+          <div className="mt-6 grid grid-cols-3 gap-3">
+            {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"].map((k) =>
+              k === "" ? <span key="blank" /> : (
+                <button
+                  key={k}
+                  type="button"
+                  aria-label={k === "del" ? "Delete" : k}
+                  onClick={() => (k === "del" ? setPin((p) => p.slice(0, -1)) : void press(k))}
+                  className="tactile grid h-16 w-16 place-items-center rounded-full bg-surface text-[24px] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+                >
+                  {k === "del" ? <Delete size={22} strokeWidth={SW} /> : k}
+                </button>
+              ),
+            )}
+          </div>
+          {/* Biometric re-try button */}
+          {isBiometricSupported() && bioAttempted && (
             <button
-              key={k}
               type="button"
-              aria-label={k === "del" ? "Delete" : k}
-              onClick={() => (k === "del" ? setPin((p) => p.slice(0, -1)) : void press(k))}
-              className="tactile grid h-16 w-16 place-items-center rounded-full bg-surface text-[24px] font-semibold shadow-[0_1px_2px_rgba(0,0,0,0.08)]"
+              onClick={() => void retryBiometric()}
+              className="mt-5 flex items-center gap-2 rounded-[12px] bg-surface px-4 py-2.5 text-[14px] font-semibold"
             >
-              {k === "del" ? <Delete size={22} strokeWidth={SW} /> : k}
+              <Fingerprint size={18} strokeWidth={SW} />
+              Fingerprint / Face se kholein
             </button>
-          ),
-        )}
+          )}
+          {supabaseConfigured() && (
+            <button
+              type="button"
+              onClick={() => {
+                clearAppLock();
+                void browserSupabase().auth.signOut().finally(() => onUnlock());
+              }}
+              className="mt-4 text-[13.5px] font-semibold text-ink-2 underline underline-offset-4"
+            >
+              PIN bhool gaye? Sign in se dobara kholein
+            </button>
+          )}
+        </div>
       </div>
-      {/* Biometric re-try button */}
-      {isBiometricSupported() && bioAttempted && (
-        <button
-          type="button"
-          onClick={() => void retryBiometric()}
-          className="mt-5 flex items-center gap-2 rounded-[12px] bg-surface px-4 py-2.5 text-[14px] font-semibold"
-        >
-          <Fingerprint size={18} strokeWidth={SW} />
-          Fingerprint / Face se kholein
-        </button>
-      )}
-      {supabaseConfigured() && (
-        <button
-          type="button"
-          onClick={() => {
-            clearAppLock();
-            void browserSupabase().auth.signOut().finally(() => onUnlock());
-          }}
-          className="mt-4 text-[13.5px] font-semibold text-ink-2 underline underline-offset-4"
-        >
-          PIN bhool gaye? Sign in se dobara kholein
-        </button>
-      )}
     </div>
   );
 }

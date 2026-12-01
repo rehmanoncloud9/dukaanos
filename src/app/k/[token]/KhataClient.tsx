@@ -95,24 +95,33 @@ export function MutualKhataClient() {
     speechSynthesis.speak(u);
   };
 
+  const wrap = (body: React.ReactNode) => (
+    <div className="phone-stage">
+      <div id="dukaan-phone-frame" className="phone-frame">
+        <div className="phone-notch" aria-hidden="true"><span className="phone-notch-pill" /></div>
+        <div className="no-scrollbar flex-1 overflow-y-auto">{body}</div>
+      </div>
+    </div>
+  );
+
   if (error && !view) {
-    return (
-      <main className="mx-auto flex min-h-dvh max-w-[430px] flex-col items-center justify-center px-6 text-center">
+    return wrap(
+      <main className="mx-auto flex min-h-full max-w-[430px] flex-col items-center justify-center px-6 text-center">
         <X size={28} strokeWidth={SW} className="text-udhaar" aria-hidden />
         <p className="mt-3 text-[17px] font-semibold">{error}</p>
-      </main>
+      </main>,
     );
   }
   if (!view) {
-    return <main className="mx-auto min-h-dvh max-w-[430px] px-5 pt-16 text-[15px] text-ink-2">Khata khul raha hai…</main>;
+    return wrap(<main className="mx-auto min-h-full max-w-[430px] px-5 pt-16 text-[15px] text-ink-2">Khata khul raha hai…</main>);
   }
 
   const credit = view.entries.filter((e) => e.type === "sale" && e.credit_paisa > 0);
   const pending = credit.filter((e) => e.status === "pending").length;
   const uniqueWada = wadaOptions.filter((o, i, all) => all.findIndex((x) => x.date === o.date) === i);
 
-  return (
-    <main className="mx-auto min-h-dvh max-w-[430px] px-4 pb-12 pt-8">
+  return wrap(
+    <main className="mx-auto min-h-full max-w-[430px] px-4 pb-12 pt-6">
       <div className="section-label">Mutual Khata · {view.shop.name}{view.shop.city ? ` · ${view.shop.city}` : ""}</div>
       <h1 className="mt-1 text-[22px] font-bold tracking-[-0.02em]">{view.customer.name} sahib ka hisaab</h1>
 
@@ -219,6 +228,6 @@ export function MutualKhataClient() {
         <ShieldCheck size={16} strokeWidth={SW} className="mt-0.5 shrink-0 text-cash" aria-hidden />
         <span>Har entry aur aap ka har jawab mehfooz hai — koi baad mein badal nahi sakta. Yeh link sirf aap ke liye hai. · DukaanOS</span>
       </footer>
-    </main>
+    </main>,
   );
 }

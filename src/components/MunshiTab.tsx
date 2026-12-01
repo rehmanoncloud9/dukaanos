@@ -104,13 +104,15 @@ function QuickSellStrip({ products }: { products: StateProduct[] }) {
       </div>
       <div className="grid grid-cols-4 gap-1.5">
         {top4.map((p) => {
-          const shortName = p.name.replace(/\s*\(.*\)/, "").replace(/\s+5L$/i, "").slice(0, 12);
+          const cleanName = p.name.replace(/\s*\(.*\)/, "").trim();
+          const shortName = cleanName.replace(/\s+5L$/i, "").slice(0, 12);
+          const unitWord = p.base_unit === "g" ? "kilo" : p.base_unit === "ml" ? "litre" : "packet";
           return (
             <button
               key={p.id}
               type="button"
               disabled={thinking}
-              onClick={() => void submitTurn({ text: `ek ${p.name} cash` })}
+              onClick={() => void submitTurn({ text: `ek ${unitWord} ${cleanName} cash` })}
               className="tactile flex min-w-0 flex-col items-start justify-between rounded-[10px] border border-black/10 bg-canvas px-2 py-1.5 text-left disabled:opacity-50"
             >
               <span className="flex w-full items-center gap-0.5 truncate text-[12px] font-bold leading-4 text-ink">
@@ -528,6 +530,12 @@ export function MunshiDock() {
 
   return (
     <div dir="ltr" className="chrome-blur hairline-t z-30 shrink-0 px-3.5 py-2">
+      {thinking && (
+        <div role="status" aria-live="polite" className="mb-1.5 flex items-center justify-center gap-2 rounded-full bg-cash-bg px-3 py-1 text-[12px] font-semibold text-cash-ink">
+          <Spinner className="h-3.5 w-3.5 text-cash" />
+          <span className={cx(lang === "ur" && "urdu-ui")} dir="auto">{tr("listening", lang)}</span>
+        </div>
+      )}
       {typing && (
         <div className="mb-2 rounded-[14px] border border-black/10 bg-surface p-2 shadow-sm">
           {(shop?.is_demo_shop || shop?.is_stage_shop) && (

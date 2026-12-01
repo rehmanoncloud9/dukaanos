@@ -1,8 +1,18 @@
 import { GoogleGenAI, type GenerateContentParameters, type GenerateContentResponse } from "@google/genai";
+import { after } from "next/server";
 import { ApiError } from "@/lib/api/http";
 import { env } from "@/lib/env";
 import { checkQuota, recordUsage, type AiKind, type TokenReservation } from "@/lib/server/quota";
 import { estimateCostPkrMicros } from "./pricing";
+
+/** Schedule usage settlement off the critical response path when inside a Next.js request. */
+function scheduleBackground(task: () => Promise<void>): void {
+  try {
+    after(task);
+  } catch {
+    void task().catch(() => undefined);
+  }
+}
 
 let client: GoogleGenAI | null = null;
 
@@ -121,26 +131,36 @@ export async function generateContentOnce(
     const usage = tokenUsage(response);
     attempts.push({ model: actualModel, ok: true, ms: Date.now() - attemptStarted });
     if (billing?.shopId && reservation) {
+      const shopId = billing.shopId;
+      const kind = billing.kind;
+      const resv = reservation;
       const estimate = env.aiBillingMode() === "free"
         ? 0
         : usage.available
           ? estimateCostPkrMicros(actualModel, usage, env.aiUsdToPkrRate()).costPkrMicros
-          : reservation.cost_micros;
-      await recordUsage(
-        billing.shopId,
-        billing.kind,
-        usage,
-        reservation,
-        actualModel,
-        estimate,
-        usage.available ? "sdk_usage" : "reservation_upper_bound",
+          : resv.cost_micros;
+      scheduleBackground(() =>
+        recordUsage(
+          shopId,
+          kind,
+          usage,
+          resv,
+          actualModel,
+          estimate,
+          usage.available ? "sdk_usage" : "reservation_upper_bound",
+        ),
       );
     }
     return { response, model: actualModel, latency_ms: Date.now() - started, usage, attempts };
   } catch (error) {
     attempts.push({ model, ok: false, error: error instanceof Error ? error.name : "unknown", ms: Date.now() - attemptStarted });
     if (billing?.shopId && reservation) {
-      await recordUsage(billing.shopId, billing.kind, ZERO_USAGE, reservation, model, reservation.cost_micros, "reservation_upper_bound");
+      const shopId = billing.shopId;
+      const kind = billing.kind;
+      const resv = reservation;
+      scheduleBackground(() =>
+        recordUsage(shopId, kind, ZERO_USAGE, resv, model, resv.cost_micros, "reservation_upper_bound"),
+      );
     }
     throw apiError(error, attempts);
   } finally {

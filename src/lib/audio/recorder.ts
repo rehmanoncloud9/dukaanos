@@ -54,7 +54,7 @@ export class Recorder {
     this.rec.ondataavailable = (e) => {
       if (e.data.size) this.chunks.push(e.data);
     };
-    this.rec.start(250);
+    this.rec.start(100);
     this.startedAt = performance.now();
 
     const AC: typeof AudioContext = window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

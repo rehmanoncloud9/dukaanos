@@ -497,7 +497,7 @@ export function DukaanProvider({ children }: { children: ReactNode }) {
       })),
       label: summarizeLines(p.lines),
     });
-    await dequeue(key).catch(() => undefined);
+    void dequeue(key).catch(() => undefined);
     if (!queued) recordCommit(res, "/api/transactions/commit", payload, trace, p, summarizeLines(p.lines));
     navigator.vibrate?.(12);
     if (!queued) void refresh();
@@ -552,7 +552,7 @@ export function DukaanProvider({ children }: { children: ReactNode }) {
       credit_paisa: 0,
       label: `Wasooli ${formatRs(amountPaisa)}`,
     });
-    await dequeue(key).catch(() => undefined);
+    void dequeue(key).catch(() => undefined);
     if (!queued) recordCommit(res, "/api/transactions/payment", payload, trace ?? null, null, `Wasooli ${formatRs(amountPaisa)}`);
     navigator.vibrate?.(12);
     if (!queued) void refresh();

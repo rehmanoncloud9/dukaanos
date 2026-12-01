@@ -17,7 +17,7 @@ import { cx, SW } from "./ui";
 const TARGET_SAMPLE_RATE = 16_000;
 const BUFFER_SIZE = 2048;
 const PRE_ROLL_MS = 450;
-const SILENCE_MS = 1200;
+const SILENCE_MS = 850;
 const MIN_SPEECH_MS = 420;
 const MAX_SEGMENT_MS = 15_000;
 const MIN_NOISE_FLOOR = 0.003;
@@ -67,7 +67,7 @@ function trimSilenceChunks(chunks: Float32Array[], sustainThresh: number): Float
   return chunks.slice(Math.max(0, first - 2), Math.min(chunks.length, last + 3));
 }
 
-/** Downsample mono Float32 PCM chunks to a compact 16kHz 16-bit mono WAV Blob. */
+/** Downsample mono Float32 PCM chunks to a normalized 16kHz 16-bit mono WAV Blob. */
 function encodeWav16k(chunks: Float32Array[], srcRate: number): Blob {
   let totalIn = 0;
   for (const c of chunks) totalIn += c.length;
@@ -93,20 +93,32 @@ function encodeWav16k(chunks: Float32Array[], srcRate: number): Blob {
   writeStr(36, "data");
   view.setUint32(40, outLen * 2, true);
 
-  // Flatten chunks once for fast linear interpolation
+  // Flatten chunks once, remove DC offset, and gently normalize quiet mic speech (max 6x gain).
   const mono = new Float32Array(totalIn);
   let pos = 0;
+  let mean = 0;
   for (const c of chunks) {
     mono.set(c, pos);
+    for (let i = 0; i < c.length; i++) mean += c[i];
     pos += c.length;
   }
+  if (totalIn > 0) mean /= totalIn;
+
+  let peak = 0;
+  for (let i = 0; i < totalIn; i++) {
+    const v = mono[i] - mean;
+    mono[i] = v;
+    const a = Math.abs(v);
+    if (a > peak) peak = a;
+  }
+  const gain = peak > 0.015 ? Math.min(6, 0.85 / peak) : 1;
 
   for (let i = 0; i < outLen; i++) {
     const idx = i * ratio;
     const i0 = Math.floor(idx);
     const i1 = Math.min(totalIn - 1, i0 + 1);
     const frac = idx - i0;
-    const sample = Math.max(-1, Math.min(1, mono[i0] + (mono[i1] - mono[i0]) * frac));
+    const sample = Math.max(-1, Math.min(1, (mono[i0] + (mono[i1] - mono[i0]) * frac) * gain));
     view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
   }
   return new Blob([buf], { type: "audio/wav" });
@@ -134,6 +146,8 @@ export function WalkieTalkieBar() {
   const srRef = useRef<SpeechRecognitionInstance | null>(null);
   const srRestartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const srErrorsRef = useRef(0);
+  const srResultCountRef = useRef(0);
+  const srUtteranceStartIdxRef = useRef(0);
   const lastTranscriptRef = useRef<string>("");
   const finalTranscriptRef = useRef<string>("");
 
@@ -145,7 +159,7 @@ export function WalkieTalkieBar() {
   const lastVoiceRef = useRef(0);
   const onsetFramesRef = useRef(0);
   const bargeFramesRef = useRef(0);
-  const voicedFramesRef = useRef(0);
+  const voicedMsRef = useRef(0);
   const peakRmsRef = useRef(0);
   const noiseFloorRef = useRef(0.005);
   const muteUntilRef = useRef(0);
@@ -213,6 +227,8 @@ export function WalkieTalkieBar() {
     try { srRef.current?.stop(); } catch { /* ignore */ }
     srRef.current = null;
     srErrorsRef.current = 0;
+    srResultCountRef.current = 0;
+    srUtteranceStartIdxRef.current = 0;
     lastTranscriptRef.current = "";
     finalTranscriptRef.current = "";
 
@@ -247,15 +263,22 @@ export function WalkieTalkieBar() {
     }
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
       });
       streamRef.current = stream;
-      const ctx = new AudioContext();
+      let ctx: AudioContext;
+      try {
+        ctx = new AudioContext({ sampleRate: TARGET_SAMPLE_RATE });
+      } catch {
+        ctx = new AudioContext();
+      }
       audioCtxRef.current = ctx;
       if (ctx.state === "suspended") await ctx.resume();
 
       const src = ctx.createMediaStreamSource(stream);
-      const proc = ctx.createScriptProcessor(BUFFER_SIZE, 1, 1);
+      const procBufSize = ctx.sampleRate <= 24_000 ? 1024 : BUFFER_SIZE;
+      const frameMs = (procBufSize / ctx.sampleRate) * 1000;
+      const proc = ctx.createScriptProcessor(procBufSize, 1, 1);
       const muteGain = ctx.createGain();
       muteGain.gain.value = 0;
       src.connect(proc);
@@ -265,7 +288,7 @@ export function WalkieTalkieBar() {
       procNodeRef.current = proc;
       muteGainRef.current = muteGain;
 
-      const maxPreRollChunks = Math.max(2, Math.ceil(((PRE_ROLL_MS / 1000) * ctx.sampleRate) / BUFFER_SIZE));
+      const maxPreRollChunks = Math.max(2, Math.ceil(((PRE_ROLL_MS / 1000) * ctx.sampleRate) / procBufSize));
 
       activeRef.current = true;
       recordingRef.current = false;
@@ -286,16 +309,22 @@ export function WalkieTalkieBar() {
           sr.interimResults = true;
           sr.onresult = (e: Event) => {
             srErrorsRef.current = 0;
-            if (!recordingRef.current) return;
             const ev = e as unknown as { results: ArrayLike<{ isFinal?: boolean; [key: number]: { transcript: string } }> };
-            const idx = ev.results.length - 1;
-            if (idx >= 0) {
-              const res = ev.results[idx];
+            srResultCountRef.current = ev.results.length;
+            if (!recordingRef.current) return;
+            const startIdx = Math.min(srUtteranceStartIdxRef.current, Math.max(0, ev.results.length - 1));
+            const parts: string[] = [];
+            let allFinal = true;
+            for (let i = startIdx; i < ev.results.length; i++) {
+              const res = ev.results[i];
               const t = (res?.[0]?.transcript ?? "").trim();
-              if (t) {
-                lastTranscriptRef.current = t;
-                if (res.isFinal) finalTranscriptRef.current = t;
-              }
+              if (t) parts.push(t);
+              if (!res?.isFinal) allFinal = false;
+            }
+            const combined = parts.join(" ").trim();
+            if (combined) {
+              lastTranscriptRef.current = combined;
+              if (allFinal) finalTranscriptRef.current = combined;
             }
           };
           sr.onerror = () => {
@@ -317,14 +346,15 @@ export function WalkieTalkieBar() {
         }
       }
 
-      const beginUtterance = (now: number, rms: number, initialVoiced: number) => {
+      const beginUtterance = (now: number, rms: number, initialVoicedMs: number) => {
         recordingRef.current = true;
         utteranceChunksRef.current = [...preRollRef.current];
+        srUtteranceStartIdxRef.current = srResultCountRef.current;
         lastTranscriptRef.current = "";
         finalTranscriptRef.current = "";
         speechStartRef.current = now;
         lastVoiceRef.current = now;
-        voicedFramesRef.current = initialVoiced;
+        voicedMsRef.current = initialVoicedMs;
         peakRmsRef.current = rms;
         setSpeakingNow(true);
         setLastStatus("آواز ریکارڈ ہو رہی ہے…");
@@ -370,7 +400,7 @@ export function WalkieTalkieBar() {
                 stopSpeaking();
                 muteUntilRef.current = 0;
                 bargeFramesRef.current = 0;
-                beginUtterance(now, rms, 2);
+                beginUtterance(now, rms, frameMs * 2);
               }
             } else {
               bargeFramesRef.current = 0;
@@ -382,7 +412,7 @@ export function WalkieTalkieBar() {
             onsetFramesRef.current += rms > onsetThresh * 1.5 ? 2 : 1;
             if (onsetFramesRef.current >= 2) {
               onsetFramesRef.current = 0;
-              beginUtterance(now, rms, 1);
+              beginUtterance(now, rms, frameMs);
             }
           } else {
             onsetFramesRef.current = 0;
@@ -395,14 +425,14 @@ export function WalkieTalkieBar() {
         if (rms > peakRmsRef.current) peakRmsRef.current = rms;
         if (rms > sustainThresh) {
           lastVoiceRef.current = now;
-          voicedFramesRef.current += 1;
+          voicedMsRef.current += frameMs;
         }
 
         const silentFor = now - lastVoiceRef.current;
         const totalDur = now - speechStartRef.current;
         if (silentFor >= SILENCE_MS || totalDur >= MAX_SEGMENT_MS) {
           const captured = utteranceChunksRef.current;
-          const voicedFrames = voicedFramesRef.current;
+          const voicedMs = voicedMsRef.current;
           const peakRms = peakRmsRef.current;
           const finalText = finalTranscriptRef.current.trim();
           const transcript = (finalText || lastTranscriptRef.current.trim()) || undefined;
@@ -416,7 +446,7 @@ export function WalkieTalkieBar() {
           onsetFramesRef.current = 0;
           setSpeakingNow(false);
 
-          if (totalDur >= MIN_SPEECH_MS && voicedFrames >= 4 && peakRms >= onsetThresh * 1.15) {
+          if (totalDur >= MIN_SPEECH_MS && voicedMs >= 180 && peakRms >= onsetThresh * 1.15) {
             const trimmed = trimSilenceChunks(captured, sustainThresh);
             const wav = encodeWav16k(trimmed, ctx.sampleRate);
             segmentQueueRef.current.push({

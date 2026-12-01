@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { useEffect, useId, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { formatAmount } from "@/lib/domain/money";
 
 export const SW = 1.75; // lucide strokeWidth lock
@@ -85,10 +86,28 @@ export function Sheet({ open, onClose, children, title, right, className }: { op
   }, [open, onClose]);
 
   if (!open) return null;
-  return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center" role="dialog" aria-modal="true" aria-labelledby={title ? titleId : undefined}>
+  const portalTarget = typeof document !== "undefined" ? document.getElementById("dukaan-phone-frame") : null;
+  const contained = Boolean(portalTarget);
+  const content = (
+    <div
+      className={cx(
+        contained ? "absolute inset-0 z-50 flex items-end justify-center" : "fixed inset-0 z-50 flex items-end justify-center sm:items-center",
+      )}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={title ? titleId : undefined}
+    >
       <button aria-label="Close" className="absolute inset-0 bg-black/35 scrim-in" onClick={onClose} />
-      <div ref={panelRef} className={cx("relative flex max-h-[86dvh] w-full max-w-[414px] flex-col rounded-t-[24px] sm:rounded-[24px] bg-surface sheet-in shadow-[0_20px_60px_rgba(0,0,0,0.28)]", className)}>
+      <div
+        ref={panelRef}
+        className={cx(
+          "relative flex w-full flex-col bg-surface sheet-in",
+          contained
+            ? "max-h-[88%] rounded-t-[24px] shadow-[0_-12px_40px_rgba(0,0,0,0.22)]"
+            : "max-h-[86dvh] max-w-[414px] rounded-t-[24px] sm:rounded-[24px] shadow-[0_20px_60px_rgba(0,0,0,0.28)]",
+          className,
+        )}
+      >
         <div className="flex justify-center pb-1 pt-2">
           <span className="h-1 w-9 rounded-full bg-black/15" />
         </div>
@@ -106,6 +125,7 @@ export function Sheet({ open, onClose, children, title, right, className }: { op
       </div>
     </div>
   );
+  return portalTarget ? createPortal(content, portalTarget) : content;
 }
 
 export function Segmented<T extends string>({ value, options, onChange }: { value: T; options: Array<{ value: T; label: string }>; onChange: (v: T) => void }) {

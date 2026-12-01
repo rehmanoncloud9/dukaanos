@@ -37,11 +37,11 @@ function Gate() {
   const { authReady, session, shops } = useDukaan();
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
-  if (!mounted) return <div className="phone-stage"><div className="phone-frame"><Loading /></div></div>;
-  if (!authReady) return <div className="phone-stage"><div className="phone-frame"><Loading /></div></div>;
+  if (!mounted) return <div className="phone-stage"><div id="dukaan-phone-frame" className="phone-frame"><Loading /></div></div>;
+  if (!authReady) return <div className="phone-stage"><div id="dukaan-phone-frame" className="phone-frame"><Loading /></div></div>;
   if (!session) return (
     <div className="phone-stage">
-      <div className="phone-frame">
+      <div id="dukaan-phone-frame" className="phone-frame">
         <div className="phone-notch" aria-hidden="true"><span className="phone-notch-pill" /></div>
         <div className="no-scrollbar flex-1 overflow-y-auto">
           <Splash />
@@ -50,10 +50,10 @@ function Gate() {
       </div>
     </div>
   );
-  if (shops === null) return <div className="phone-stage"><div className="phone-frame"><Loading /></div></div>;
+  if (shops === null) return <div className="phone-stage"><div id="dukaan-phone-frame" className="phone-frame"><Loading /></div></div>;
   if (shops.length === 0) return (
     <div className="phone-stage">
-      <div className="phone-frame">
+      <div id="dukaan-phone-frame" className="phone-frame">
         <div className="phone-notch" aria-hidden="true"><span className="phone-notch-pill" /></div>
         <div className="no-scrollbar flex-1 overflow-y-auto">
           <CreateShop />
@@ -96,7 +96,7 @@ function Shell() {
 
   return (
     <div className="phone-stage">
-      <div className="phone-frame">
+      <div id="dukaan-phone-frame" className="phone-frame">
         <div className="phone-notch" aria-hidden="true">
           <span className="phone-notch-pill" />
         </div>
@@ -118,8 +118,8 @@ function Shell() {
         <TabBar />
         <UndoToast />
         <Toasts />
+        <SheetRouter />
       </div>
-      <SheetRouter />
     </div>
   );
 }

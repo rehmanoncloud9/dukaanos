@@ -57,7 +57,11 @@ export default function VerifyPage() {
 
   const p = res?.payload;
   return (
-    <main className="mx-auto min-h-dvh max-w-[430px] px-5 pb-10 pt-10">
+    <div className="phone-stage">
+      <div id="dukaan-phone-frame" className="phone-frame">
+        <div className="phone-notch" aria-hidden="true"><span className="phone-notch-pill" /></div>
+        <div className="no-scrollbar flex-1 overflow-y-auto">
+          <main dir="ltr" className="mx-auto min-h-full max-w-[430px] px-5 pb-10 pt-6 text-left">
       <div className="text-[13px] font-semibold uppercase tracking-[0.06em] text-ink-2">{xray ? "DukaanOS · SMEConnect" : "DukaanOS"}</div>
       <h1 className="mt-1 text-[28px] font-bold tracking-[-0.02em]">{xray ? "Trade Passport verification" : "Karobar Summary Verification"}</h1>
       <p className="mt-1 text-[14px] text-ink-2">{xray ? "Ed25519 signature checked on this device against the pinned DukaanOS key." : "Is phone par tasdeeq shuda."}</p>
@@ -133,7 +137,10 @@ export default function VerifyPage() {
       <p className="mt-6 text-[12px] leading-[17px] text-ink-2">
         Owner-consented trade summary. Informational only — not a credit score or tax filing.
       </p>
-    </main>
+          </main>
+        </div>
+      </div>
+    </div>
   );
 }
 
