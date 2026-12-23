@@ -67,7 +67,8 @@ export default function PrivacyPage() {
         </section>
 
         <footer className="hairline-t pt-4 text-[13px] text-ink-2">
-          Contact: <span className="font-mono">support@dukaanos.pk</span> · Aligned with Pakistan Personal Data Protection Bill (PDPB) &amp; PECA 2016 principles.
+          Contact: <span className="font-mono">support@dukaanos.pk</span> · Aligned with Pakistan Personal Data Protection Bill (PDPB) &amp; PECA 2016 principles. Also by our maker:{" "}
+          <a href="https://heyroomzy.vercel.app/" className="underline underline-offset-4">Roomzy party games</a>
         </footer>
       </article>
     </main>

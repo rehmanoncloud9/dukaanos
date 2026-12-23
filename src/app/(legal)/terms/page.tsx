@@ -63,7 +63,9 @@ export default function TermsPage() {
           Questions? <span className="font-mono">support@dukaanos.pk</span> ·{" "}
           <Link href="/privacy" className="underline underline-offset-4">
             Privacy Policy
-          </Link>
+          </Link>{" "}
+          · Also by our maker:{" "}
+          <a href="https://heyroomzy.vercel.app/" className="underline underline-offset-4">Roomzy party games</a>
         </footer>
       </article>
     </main>
